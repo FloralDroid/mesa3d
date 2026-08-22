@@ -48,13 +48,12 @@ MESA_VK_LIB_SUFFIX_swrast := lvp
 
 include $(CLEAR_VARS)
 
-LOCAL_SHARED_LIBRARIES := libc libdl libdrm libm liblog libcutils libz libc++_shared_p libnativewindow libsync libhardware
+LOCAL_SHARED_LIBRARIES := libc libdl libdrm libm liblog libcutils libz libc++ libnativewindow libsync libhardware
 LOCAL_STATIC_LIBRARIES := libexpat libarect libelf
 LOCAL_HEADER_LIBRARIES := libnativebase_headers hwvulkan_headers
 MESON_GEN_PKGCONFIGS := cutils expat hardware libdrm:$(LIBDRM_VERSION) nativewindow sync zlib:1.2.11 libelf
 MESA3D_LLVM_INCLUDE_DIR := $(abspath $(MESA3D_TOP)/third_party/llvm-17/include)
 LOCAL_CFLAGS += $(BOARD_MESA3D_CFLAGS) -I$(MESA3D_LLVM_INCLUDE_DIR)
-LOCAL_CPPFLAGS += -D_LIBCPP_ABI_NAMESPACE=__ndk1
 
 ifneq ($(filter radeonsi r600 amd,$(BOARD_MESA3D_GALLIUM_DRIVERS) $(BOARD_MESA3D_VULKAN_DRIVERS)),)
 ifeq ($(BOARD_MESA3D_FORCE_SOFTPIPE),)
@@ -103,7 +102,7 @@ endif
 
 ifneq ($(MESON_GEN_LLVM_STUB),)
 MESON_LLVM_VERSION := 17.0.2
-LOCAL_SHARED_LIBRARIES += libLLVM-17
+LOCAL_SHARED_LIBRARIES += libLLVM-17 libc++_shared_p
 endif
 
 ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 30; echo $$?), 0)

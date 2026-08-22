@@ -96,7 +96,7 @@ _libaco = static_library(
   ],
   gnu_symbol_visibility : 'hidden',
   build_by_default : true,
-  cpp_args : [cpp_args_aco, cpp_msvc_compat_args],
+  cpp_args : [cpp_args_aco, cpp_msvc_compat_args, '-D_LIBCPP_ABI_NAMESPACE=__ndk1'],
 )
 
 # Also link with aco

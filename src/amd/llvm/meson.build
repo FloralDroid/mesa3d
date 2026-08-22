@@ -42,6 +42,6 @@ libamd_common_llvm = static_library(
     dep_llvm, dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind,
     idep_nir_headers, idep_amdgfxregs_h,
   ],
+  cpp_args : ['-D_LIBCPP_ABI_NAMESPACE=__ndk1'],
   gnu_symbol_visibility : 'hidden',
 )
-
