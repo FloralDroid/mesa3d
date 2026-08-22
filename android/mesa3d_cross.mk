@@ -62,6 +62,9 @@ MESA3D_LIB_DIR := lib$(subst 32,,$(LOCAL_MULTILIB))
 MESON_OUT_DIR                            := $($(M_TARGET_PREFIX)TARGET_OUT_INTERMEDIATES)/MESON_MESA3D
 MESON_GEN_DIR                            := $(MESON_OUT_DIR)_GEN
 MESON_GEN_FILES_TARGET                   := $(MESON_GEN_DIR)/.timestamp
+MESA3D_LLVM_SOURCE_INCLUDE_DIR           := $(abspath $(MESA3D_TOP)/third_party/llvm-17/include)
+MESA3D_LLVM_GENERATED_INCLUDE_DIR        := $(abspath $(MESON_GEN_DIR)/llvm-generated)
+MESA3D_LLVM_TBLGEN                       := llvm-tblgen-17
 
 MESA3D_GALLIUM_DRI_DIR                   := $(MESON_OUT_DIR)/install/usr/local/lib/dri
 $(M_TARGET_PREFIX)MESA3D_GALLIUM_DRI_BIN := $(MESON_OUT_DIR)/install/usr/local/lib/libgallium_dri.so
@@ -193,7 +196,8 @@ define m-cpp-flags
   $(PRIVATE_CPPFLAGS) \
   $(PRIVATE_DEBUG_CFLAGS) \
   $(PRIVATE_CFLAGS_NO_OVERRIDE) \
-  $(PRIVATE_CPPFLAGS_NO_OVERRIDE)
+  $(PRIVATE_CPPFLAGS_NO_OVERRIDE) \
+  -I$(MESA3D_LLVM_GENERATED_INCLUDE_DIR)
 endef
 
 define m-c-flags
@@ -203,7 +207,8 @@ define m-c-flags
   $(PRIVATE_CFLAGS) \
   $(PRIVATE_CONLYFLAGS) \
   $(PRIVATE_DEBUG_CFLAGS) \
-  $(PRIVATE_CFLAGS_NO_OVERRIDE)
+  $(PRIVATE_CFLAGS_NO_OVERRIDE) \
+  -I$(MESA3D_LLVM_GENERATED_INCLUDE_DIR)
 endef
 
 define filter-c-flags
@@ -265,6 +270,28 @@ $(MESON_GEN_FILES_TARGET): $(sort $(shell find -L $(MESA3D_TOP) -not -path '*/\.
 
 	#
 	$(foreach pkg, $(MESON_GEN_PKGCONFIGS), $(call create-pkgconfig,$(dir $@),$(word 1, $(subst :, ,$(pkg))),$(word 2, $(subst :, ,$(pkg)))))
+	mkdir -p $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR \
+		$(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/CodeGen \
+		$(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/Frontend/OpenMP \
+		$(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/Frontend/OpenACC
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-attrs \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/IR/Attributes.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR/Attributes.inc
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-intrinsic-impl \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/IR/Intrinsics.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR/IntrinsicImpl.inc
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-intrinsic-enums \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/IR/Intrinsics.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR/IntrinsicEnums.inc
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-vt \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/CodeGen/ValueTypes.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/CodeGen/GenVT.inc
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-intrinsic-enums -intrinsic-prefix=amdgcn \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/IR/Intrinsics.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR/IntrinsicsAMDGPU.h
+	$(MESA3D_LLVM_TBLGEN) -I$(MESA3D_LLVM_SOURCE_INCLUDE_DIR) -gen-intrinsic-enums -intrinsic-prefix=r600 \
+		$(MESA3D_LLVM_SOURCE_INCLUDE_DIR)/llvm/IR/Intrinsics.td \
+		-o $(MESA3D_LLVM_GENERATED_INCLUDE_DIR)/llvm/IR/IntrinsicsR600.h
 	touch $@
 
 $(MESON_OUT_DIR)/.build.timestamp: MESON_GEN_NINJA:=$(MESON_GEN_NINJA)
