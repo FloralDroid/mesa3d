@@ -64,7 +64,7 @@ MESON_GEN_DIR                            := $(MESON_OUT_DIR)_GEN
 MESON_GEN_FILES_TARGET                   := $(MESON_GEN_DIR)/.timestamp
 MESA3D_LLVM_SOURCE_INCLUDE_DIR           := $(abspath $(MESA3D_TOP)/third_party/llvm-17/include)
 MESA3D_LLVM_GENERATED_INCLUDE_DIR        := $(abspath $(MESON_GEN_DIR)/llvm-generated)
-MESA3D_LLVM_TBLGEN                       := llvm-tblgen-17
+MESA3D_LLVM_TBLGEN                       := /usr/lib/llvm-17/bin/llvm-tblgen
 
 MESA3D_GALLIUM_DRI_DIR                   := $(MESON_OUT_DIR)/install/usr/local/lib/dri
 $(M_TARGET_PREFIX)MESA3D_GALLIUM_DRI_BIN := $(MESON_OUT_DIR)/install/usr/local/lib/libgallium_dri.so
