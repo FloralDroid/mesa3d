@@ -157,7 +157,9 @@ get_buffer_info(struct u_gralloc *gralloc,
    assert(handle->version == GRALLOC_HANDLE_VERSION);
 
    /* Query basic information using fallback gralloc */
-   u_gralloc_get_buffer_basic_info(gr->fallback_gralloc, hnd, out);
+   ret = u_gralloc_get_buffer_basic_info(gr->fallback_gralloc, hnd, out);
+   if (ret)
+      return ret;
 
    /* Fill the known data using libdrm gralloc handle */
    out->modifier = handle->modifier;

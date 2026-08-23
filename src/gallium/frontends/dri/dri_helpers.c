@@ -116,10 +116,16 @@ dri2_create_fence(__DRIcontext *_ctx)
 static void *
 dri2_create_fence_fd(__DRIcontext *_ctx, int fd)
 {
+   if (fd < -1)
+      return NULL;
+
    struct dri_context *dri_ctx = dri_context(_ctx);
    struct st_context *st = dri_ctx->st;
    struct pipe_context *ctx = st->pipe;
    struct dri2_fence *fence = CALLOC_STRUCT(dri2_fence);
+
+   if (!fence)
+      return NULL;
 
    /* Wait for glthread to finish because we can't use pipe_context from
     * multiple threads.

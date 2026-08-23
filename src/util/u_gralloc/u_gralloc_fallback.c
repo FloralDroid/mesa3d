@@ -25,9 +25,12 @@ struct fallback_gralloc {
 
 /* returns # of fds, and by reference the actual fds */
 static unsigned
-get_native_buffer_fds(const native_handle_t *handle, int fds[3])
+get_native_buffer_fds(const native_handle_t *handle, int fds[4])
 {
    if (!handle)
+      return 0;
+
+   if (handle->numFds < 0 || handle->numFds > 4)
       return 0;
 
    /*
@@ -50,11 +53,11 @@ fallback_gralloc_get_yuv_info(struct u_gralloc *gralloc,
    gralloc_module_t *gr_mod = gr->gralloc_module;
    struct android_ycbcr ycbcr;
    int num_fds = 0;
-   int fds[3];
+   int fds[4];
    int ret;
 
    num_fds = get_native_buffer_fds(hnd->handle, fds);
-   if (num_fds == 0)
+   if (num_fds == 0 || num_fds > 3)
       return -EINVAL;
 
    if (!gr_mod || !gr_mod->lock_ycbcr) {
@@ -88,7 +91,8 @@ fallback_gralloc_get_yuv_info(struct u_gralloc *gralloc,
       if (out->num_planes == 3)
          out->fds[2] = fds[0];
    } else {
-      assert(num_fds == out->num_planes);
+      if (num_fds != out->num_planes)
+         return -EINVAL;
       out->fds[0] = fds[0];
       out->fds[1] = fds[1];
       out->fds[2] = fds[2];
@@ -105,7 +109,7 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
    int num_planes = 0;
    int drm_fourcc = 0;
    int stride = 0;
-   int fds[3];
+   int fds[4];
 
    if (is_hal_format_yuv(hnd->hal_format)) {
       int ret = fallback_gralloc_get_yuv_info(gralloc, hnd, out);
@@ -129,7 +133,10 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
    if (num_planes == 0)
       return -EINVAL;
 
-   assert(num_planes == 1);
+   /* Legacy gralloc has no modifier/plane metadata for multi-object
+    * allocations. Do not guess a layout for those buffers. */
+   if (num_planes != 1)
+      return -ENOTSUP;
 
    drm_fourcc = get_fourcc_from_hal_format(hnd->hal_format);
    if (drm_fourcc == -1) {

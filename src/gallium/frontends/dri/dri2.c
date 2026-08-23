@@ -439,14 +439,16 @@ dri2_set_in_fence_fd(__DRIimage *img, int fd)
 {
    validate_fence_fd(fd);
    validate_fence_fd(img->in_fence_fd);
-   sync_accumulate("dri", &img->in_fence_fd, fd);
+   if (sync_accumulate("dri", &img->in_fence_fd, fd) < 0 ||
+       img->in_fence_fd < 0)
+      sync_wait(fd, -1);
 }
 
 static void
 handle_in_fence(struct dri_context *ctx, __DRIimage *img)
 {
    struct pipe_context *pipe = ctx->st->pipe;
-   struct pipe_fence_handle *fence;
+   struct pipe_fence_handle *fence = NULL;
    int fd = img->in_fence_fd;
 
    if (fd == -1)
@@ -457,8 +459,13 @@ handle_in_fence(struct dri_context *ctx, __DRIimage *img)
    img->in_fence_fd = -1;
 
    pipe->create_fence_fd(pipe, &fence, fd, PIPE_FD_TYPE_NATIVE_SYNC);
-   pipe->fence_server_sync(pipe, fence);
-   pipe->screen->fence_reference(pipe->screen, &fence, NULL);
+   if (fence) {
+      pipe->fence_server_sync(pipe, fence);
+      pipe->screen->fence_reference(pipe->screen, &fence, NULL);
+   } else {
+      /* Preserve producer/consumer ordering if native fence import fails. */
+      sync_wait(fd, -1);
+   }
 
    close(fd);
 }
@@ -1189,7 +1196,9 @@ dri2_create_image_from_fd(__DRIscreen *_screen,
    int i;
    const int expected_num_fds = dri2_get_modifier_num_planes(_screen, modifier, fourcc);
 
-   if (!map || expected_num_fds == 0) {
+   if (!map || expected_num_fds == 0 || width <= 0 || height <= 0 ||
+       !fds || !strides || !offsets || num_fds <= 0 ||
+       num_fds > ARRAY_SIZE(whandles)) {
       err = __DRI_IMAGE_ERROR_BAD_MATCH;
       goto exit;
    }
@@ -1202,7 +1211,7 @@ dri2_create_image_from_fd(__DRIscreen *_screen,
    memset(whandles, 0, sizeof(whandles));
 
    for (i = 0; i < num_fds; i++) {
-      if (fds[i] < 0) {
+      if (fds[i] < 0 || strides[i] <= 0 || offsets[i] < 0) {
          err = __DRI_IMAGE_ERROR_BAD_ALLOC;
          goto exit;
       }
@@ -1581,14 +1590,20 @@ dri2_dup_image(__DRIimage *image, void *loaderPrivate)
    img->level = image->level;
    img->layer = image->layer;
    img->dri_format = image->dri_format;
+   img->dri_fourcc = image->dri_fourcc;
    img->internal_format = image->internal_format;
-   /* This should be 0 for sub images, but dup is also used for base images. */
    img->dri_components = image->dri_components;
    img->use = image->use;
+   img->plane = image->plane;
    img->in_fence_fd = (image->in_fence_fd > 0) ?
          os_dupfd_cloexec(image->in_fence_fd) : -1;
    img->loader_private = loaderPrivate;
    img->screen = image->screen;
+   img->imported_dmabuf = image->imported_dmabuf;
+   img->yuv_color_space = image->yuv_color_space;
+   img->sample_range = image->sample_range;
+   img->horizontal_siting = image->horizontal_siting;
+   img->vertical_siting = image->vertical_siting;
 
    return img;
 }

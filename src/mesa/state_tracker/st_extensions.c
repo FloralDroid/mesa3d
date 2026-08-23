@@ -1133,6 +1133,16 @@ void st_init_extensions(struct pipe_screen *screen,
       }
    }
 
+   /* A memory-object cap is only useful when the complete resource lifetime
+    * is implemented by the screen. Do not expose the extension based on a
+    * stale or partial cap implementation. */
+   if (!screen->memobj_create_from_handle || !screen->memobj_destroy ||
+       !screen->resource_from_memobj) {
+      extensions->EXT_memory_object = GL_FALSE;
+      extensions->EXT_memory_object_fd = GL_FALSE;
+      extensions->EXT_memory_object_win32 = GL_FALSE;
+   }
+
    /* EXT implies ARB here */
    if (extensions->EXT_texture_filter_minmax)
       extensions->ARB_texture_filter_minmax = GL_TRUE;

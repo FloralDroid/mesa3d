@@ -662,6 +662,8 @@ static bool si_resource_get_param(struct pipe_screen *screen, struct pipe_contex
       else if (param == PIPE_RESOURCE_PARAM_HANDLE_TYPE_FD)
          whandle.type = WINSYS_HANDLE_TYPE_FD;
 
+      whandle.plane = plane;
+
       if (!screen->resource_get_handle(screen, context, resource, &whandle, handle_usage))
          return false;
 

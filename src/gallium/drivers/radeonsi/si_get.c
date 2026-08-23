@@ -14,6 +14,7 @@
 #include "util/u_video.h"
 #include "vl/vl_decoder.h"
 #include "vl/vl_video_buffer.h"
+#include "drm-uapi/drm.h"
 #include <sys/utsname.h>
 
 /* The capabilities reported by the kernel has priority
@@ -161,6 +162,13 @@ static int si_get_param(struct pipe_screen *pscreen, enum pipe_cap param)
    case PIPE_CAP_NULL_TEXTURES:
    case PIPE_CAP_HAS_CONST_BW:
       return 1;
+
+   case PIPE_CAP_DMABUF:
+      /* The amdgpu winsys implements both PRIME import and export through
+       * dma-buf FDs. Do not depend on a render-node DRM_CAP_PRIME query here;
+       * some Android DRM wrappers do not report that capability reliably. */
+      return sscreen->info.is_amdgpu ?
+         DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT : 0;
 
    case PIPE_CAP_TEXTURE_TRANSFER_MODES:
       return PIPE_TEXTURE_TRANSFER_BLIT;

@@ -56,8 +56,21 @@ droid_create_image_from_buffer_info(
 {
    unsigned error;
 
-   if (dri2_dpy->image->base.version >= 15 &&
-       dri2_dpy->image->createImageFromDmaBufs2 != NULL) {
+   if (!buf_info || buf_info->num_planes <= 0 ||
+       buf_info->num_planes > ARRAY_SIZE(buf_info->fds))
+      return NULL;
+
+   for (int i = 0; i < buf_info->num_planes; i++) {
+      if (buf_info->fds[i] < 0 || buf_info->strides[i] <= 0 ||
+          buf_info->offsets[i] < 0)
+         return NULL;
+   }
+
+   if (buf_info->modifier != DRM_FORMAT_MOD_INVALID) {
+      if (dri2_dpy->image->base.version < 15 ||
+          !dri2_dpy->image->createImageFromDmaBufs2)
+         return NULL;
+
       return dri2_dpy->image->createImageFromDmaBufs2(
          dri2_dpy->dri_screen_render_gpu, width, height, buf_info->drm_fourcc,
          buf_info->modifier, buf_info->fds, buf_info->num_planes,
@@ -65,6 +78,9 @@ droid_create_image_from_buffer_info(
          color_info->sample_range, color_info->horizontal_siting,
          color_info->vertical_siting, &error, priv);
    }
+
+   if (!dri2_dpy->image->createImageFromDmaBufs)
+      return NULL;
 
    return dri2_dpy->image->createImageFromDmaBufs(
       dri2_dpy->dri_screen_render_gpu, width, height, buf_info->drm_fourcc,
@@ -79,7 +95,7 @@ droid_create_image_from_native_buffer(_EGLDisplay *disp,
                                       void *priv)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
-   struct u_gralloc_buffer_basic_info buf_info;
+   struct u_gralloc_buffer_basic_info buf_info = {0};
    struct u_gralloc_buffer_color_info color_info = {
       .yuv_color_space = __DRI_YUV_COLOR_SPACE_ITU_REC601,
       .sample_range = __DRI_YUV_NARROW_RANGE,
@@ -103,12 +119,13 @@ droid_create_image_from_native_buffer(_EGLDisplay *disp,
    img = droid_create_image_from_buffer_info(dri2_dpy, buf->width, buf->height,
                                              &buf_info, &color_info, priv);
 
-   if (!img) {
+   if (!img && strcmp(dri2_dpy->driver_name, "virtio_gpu") == 0) {
       /* If dri driver is gallium virgl, real modifier info queried back from
        * CrOS info (and potentially mapper metadata if integrated later) cannot
        * get resolved and the buffer import will fail. Thus the fallback
-       * behavior is preserved so that the buffer can be imported without
-       * modifier info as a last resort.
+       * behavior is preserved for virgl so that the buffer can be imported
+       * without modifier info as a last resort. Hardware drivers must not
+       * reinterpret a tiled or compressed buffer as linear.
        */
       buf_info.modifier = DRM_FORMAT_MOD_INVALID;
       img = droid_create_image_from_buffer_info(

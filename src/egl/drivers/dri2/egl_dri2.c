@@ -2571,6 +2571,10 @@ dri2_check_dma_buf_attribs(const _EGLImageAttribs *attrs)
       if (attrs->DMABufPlanePitches[i].IsPresent &&
           attrs->DMABufPlanePitches[i].Value <= 0)
          return _eglError(EGL_BAD_ACCESS, "invalid pitch");
+
+      if (attrs->DMABufPlaneOffsets[i].IsPresent &&
+          attrs->DMABufPlaneOffsets[i].Value < 0)
+         return _eglError(EGL_BAD_ACCESS, "invalid offset");
    }
 
    /**
@@ -3069,6 +3073,59 @@ dri2_can_export_dma_buf_image(_EGLDisplay *disp, _EGLImage *img)
    return true;
 }
 
+static bool
+dri2_query_dma_buf_export_plane(struct dri2_egl_display *dri2_dpy,
+                                __DRIimage *image, int plane, int *fd,
+                                int *stride, int *offset, uint64_t *modifier)
+{
+   __DRIimage *plane_image = image;
+   bool ret = true;
+
+   if (plane > 0) {
+      if (!dri2_dpy->image->fromPlanar)
+         return false;
+
+      plane_image = dri2_dpy->image->fromPlanar(image, plane, NULL);
+      if (!plane_image)
+         return false;
+   }
+
+   if (fd) {
+      *fd = -1;
+      ret = dri2_dpy->image->queryImage(plane_image,
+                                        __DRI_IMAGE_ATTRIB_FD, fd);
+   }
+   if (stride)
+      ret &= dri2_dpy->image->queryImage(plane_image,
+                                         __DRI_IMAGE_ATTRIB_STRIDE, stride);
+   if (offset)
+      ret &= dri2_dpy->image->queryImage(plane_image,
+                                         __DRI_IMAGE_ATTRIB_OFFSET, offset);
+
+   if (modifier) {
+      int mod_hi, mod_lo;
+      bool has_modifier =
+         dri2_dpy->image->queryImage(plane_image,
+                                     __DRI_IMAGE_ATTRIB_MODIFIER_UPPER,
+                                     &mod_hi) &&
+         dri2_dpy->image->queryImage(plane_image,
+                                     __DRI_IMAGE_ATTRIB_MODIFIER_LOWER,
+                                     &mod_lo);
+      *modifier = has_modifier ? combine_u32_into_u64(mod_hi, mod_lo) :
+                                 DRM_FORMAT_MOD_INVALID;
+   }
+
+   if (!ret && fd && *fd >= 0) {
+      close(*fd);
+      *fd = -1;
+   }
+
+   if (plane_image != image)
+      dri2_dpy->image->destroyImage(plane_image);
+
+   return ret;
+}
+
 static EGLBoolean
 dri2_export_dma_buf_image_query_mesa(_EGLDisplay *disp, _EGLImage *img,
                                      EGLint *fourcc, EGLint *nplanes,
@@ -3083,29 +3140,28 @@ dri2_export_dma_buf_image_query_mesa(_EGLDisplay *disp, _EGLImage *img,
       return EGL_FALSE;
    }
 
-   dri2_dpy->image->queryImage(dri2_img->dri_image,
-                               __DRI_IMAGE_ATTRIB_NUM_PLANES, &num_planes);
+   if (!dri2_dpy->image->queryImage(dri2_img->dri_image,
+                                    __DRI_IMAGE_ATTRIB_NUM_PLANES,
+                                    &num_planes) ||
+       num_planes <= 0 || num_planes > DMA_BUF_MAX_PLANES ||
+       (fourcc && !dri2_dpy->image->queryImage(
+          dri2_img->dri_image, __DRI_IMAGE_ATTRIB_FOURCC, fourcc))) {
+      mtx_unlock(&dri2_dpy->lock);
+      return EGL_FALSE;
+   }
+
    if (nplanes)
       *nplanes = num_planes;
 
-   if (fourcc)
-      dri2_dpy->image->queryImage(dri2_img->dri_image,
-                                  __DRI_IMAGE_ATTRIB_FOURCC, fourcc);
-
    if (modifiers) {
-      int mod_hi, mod_lo;
-      uint64_t modifier = DRM_FORMAT_MOD_INVALID;
-      bool query;
-
-      query = dri2_dpy->image->queryImage(
-         dri2_img->dri_image, __DRI_IMAGE_ATTRIB_MODIFIER_UPPER, &mod_hi);
-      query &= dri2_dpy->image->queryImage(
-         dri2_img->dri_image, __DRI_IMAGE_ATTRIB_MODIFIER_LOWER, &mod_lo);
-      if (query)
-         modifier = combine_u32_into_u64(mod_hi, mod_lo);
-
-      for (int i = 0; i < num_planes; i++)
-         modifiers[i] = modifier;
+       for (int i = 0; i < num_planes; i++) {
+          if (!dri2_query_dma_buf_export_plane(dri2_dpy, dri2_img->dri_image,
+                                               i, NULL, NULL, NULL,
+                                               &modifiers[i])) {
+             mtx_unlock(&dri2_dpy->lock);
+             return EGL_FALSE;
+          }
+       }
    }
 
    mtx_unlock(&dri2_dpy->lock);
@@ -3126,34 +3182,39 @@ dri2_export_dma_buf_image_mesa(_EGLDisplay *disp, _EGLImage *img, int *fds,
       return EGL_FALSE;
    }
 
-   /* EGL_MESA_image_dma_buf_export spec says:
-    *    "If the number of fds is less than the number of planes, then
-    *    subsequent fd slots should contain -1."
-    */
-   if (fds) {
-      /* Query nplanes so that we know how big the given array is. */
-      dri2_dpy->image->queryImage(dri2_img->dri_image,
-                                  __DRI_IMAGE_ATTRIB_NUM_PLANES, &nplanes);
-      memset(fds, -1, nplanes * sizeof(int));
+   if (!dri2_dpy->image->queryImage(dri2_img->dri_image,
+                                    __DRI_IMAGE_ATTRIB_NUM_PLANES,
+                                    &nplanes) ||
+       nplanes <= 0 || nplanes > DMA_BUF_MAX_PLANES) {
+      mtx_unlock(&dri2_dpy->lock);
+      return EGL_FALSE;
    }
 
-   /* rework later to provide multiple fds/strides/offsets */
+   /* EGL_MESA_image_dma_buf_export returns one set of values per plane. */
    if (fds)
-      dri2_dpy->image->queryImage(dri2_img->dri_image, __DRI_IMAGE_ATTRIB_FD,
-                                  fds);
+      memset(fds, -1, nplanes * sizeof(int));
 
-   if (strides)
-      dri2_dpy->image->queryImage(dri2_img->dri_image,
-                                  __DRI_IMAGE_ATTRIB_STRIDE, strides);
+   for (int i = 0; i < nplanes; i++) {
+      int fd = -1;
+      if (!dri2_query_dma_buf_export_plane(
+             dri2_dpy, dri2_img->dri_image, i, fds ? &fd : NULL,
+             strides ? &strides[i] : NULL, offsets ? &offsets[i] : NULL,
+             NULL)) {
+         if (fd >= 0)
+            close(fd);
+         if (fds) {
+            for (int j = 0; j < i; j++) {
+               if (fds[j] >= 0)
+                  close(fds[j]);
+               fds[j] = -1;
+            }
+         }
+         mtx_unlock(&dri2_dpy->lock);
+         return EGL_FALSE;
+      }
 
-   if (offsets) {
-      int img_offset;
-      bool ret = dri2_dpy->image->queryImage(
-         dri2_img->dri_image, __DRI_IMAGE_ATTRIB_OFFSET, &img_offset);
-      if (ret)
-         offsets[0] = img_offset;
-      else
-         offsets[0] = 0;
+      if (fds)
+         fds[i] = fd;
    }
 
    mtx_unlock(&dri2_dpy->lock);
@@ -3389,7 +3450,7 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
    _EGLContext *ctx = _eglGetCurrentContext();
    struct dri2_egl_display *dri2_dpy = dri2_egl_display_lock(disp);
    struct dri2_egl_context *dri2_ctx = dri2_egl_context(ctx);
-   struct dri2_egl_sync *dri2_sync;
+   struct dri2_egl_sync *dri2_sync = NULL;
    EGLint ret;
    pthread_condattr_t attr;
 
@@ -3476,6 +3537,14 @@ dri2_create_sync(_EGLDisplay *disp, EGLenum type, const EGLAttrib *attrib_list)
    return &dri2_sync->base;
 
 fail:
+   if (dri2_sync && type == EGL_SYNC_NATIVE_FENCE_ANDROID &&
+       dri2_sync->base.SyncFd != EGL_NO_NATIVE_FENCE_FD_ANDROID) {
+      close(dri2_sync->base.SyncFd);
+      dri2_sync->base.SyncFd = EGL_NO_NATIVE_FENCE_FD_ANDROID;
+   }
+   if (dri2_sync && dri2_sync->fence)
+      dri2_dpy->fence->destroy_fence(dri2_dpy->dri_screen_render_gpu,
+                                      dri2_sync->fence);
    free(dri2_sync);
    mtx_unlock(&dri2_dpy->lock);
    return NULL;
