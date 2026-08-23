@@ -54,6 +54,10 @@
 #include "compiler/glsl/program.h"
 #include "compiler/glsl/shader_cache.h"
 #include "compiler/glsl/string_to_uint_map.h"
+#include "util/simple_mtx.h"
+
+/* Temporary diagnostic lock for concurrent GLSL link corruption. */
+static simple_mtx_t st_link_shader_mutex = SIMPLE_MTX_INITIALIZER;
 
 static int
 type_size(const struct glsl_type *type)
@@ -896,6 +900,8 @@ st_link_shader(struct gl_context *ctx, struct gl_shader_program *prog)
    unsigned int i;
    bool spirv = false;
 
+   simple_mtx_lock(&st_link_shader_mutex);
+
    MESA_TRACE_FUNC();
 
    _mesa_clear_shader_program_data(ctx, prog);
@@ -949,8 +955,10 @@ st_link_shader(struct gl_context *ctx, struct gl_shader_program *prog)
       _mesa_create_program_resource_hash(prog);
 
    /* Return early if we are loading the shader from on-disk cache */
-   if (prog->data->LinkStatus == LINKING_SKIPPED)
+   if (prog->data->LinkStatus == LINKING_SKIPPED) {
+      simple_mtx_unlock(&st_link_shader_mutex);
       return;
+   }
 
    if (ctx->_Shader->Flags & GLSL_DUMP) {
       if (!prog->data->LinkStatus) {
@@ -967,6 +975,8 @@ st_link_shader(struct gl_context *ctx, struct gl_shader_program *prog)
    if (prog->data->LinkStatus)
       shader_cache_write_program_metadata(ctx, prog);
 #endif
+
+   simple_mtx_unlock(&st_link_shader_mutex);
 }
 
 } /* extern "C" */
