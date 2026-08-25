@@ -38,6 +38,7 @@
 
 #include "pipe/p_context.h"
 #include "pipe/p_screen.h"
+#include "util/floral_gpu_profile.h"
 
 /**
  * Return the string for a glGetString(GL_SHADING_LANGUAGE_VERSION) query.
@@ -134,6 +135,14 @@ _mesa_GetString( GLenum name )
 
    if (ctx->Const.RendererOverride && name == GL_RENDERER) {
       return (const GLubyte *) ctx->Const.RendererOverride;
+   }
+
+   const char *profile_renderer = floral_gpu_profile_renderer();
+   if (profile_renderer != NULL) {
+      if (name == GL_VENDOR)
+         return (const GLubyte *) "Qualcomm";
+      if (name == GL_RENDERER)
+         return (const GLubyte *) profile_renderer;
    }
 
    struct pipe_screen *screen = ctx->pipe->screen;

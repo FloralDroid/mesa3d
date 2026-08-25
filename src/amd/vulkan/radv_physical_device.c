@@ -34,6 +34,7 @@
 #include "util/disk_cache.h"
 #include "util/hex.h"
 #include "util/u_debug.h"
+#include "util/floral_gpu_profile.h"
 #include "radv_debug.h"
 #include "radv_private.h"
 
@@ -1299,9 +1300,23 @@ radv_get_physical_device_properties(struct radv_physical_device *pdevice)
    };
 
    struct vk_properties *p = &pdevice->vk.properties;
+   const struct floral_gpu_profile *floral_profile = floral_gpu_profile_get();
 
    /* Vulkan 1.1 */
-   strcpy(p->deviceName, pdevice->marketing_name);
+   if (floral_profile->model != FLORAL_GPU_PROFILE_NONE) {
+      snprintf(p->deviceName, VK_MAX_PHYSICAL_DEVICE_NAME_SIZE, "%s",
+               floral_profile->renderer);
+      p->maxImageDimension1D = MIN2(p->maxImageDimension1D,
+                                    floral_profile->max_texture_2d);
+      p->maxImageDimension2D = MIN2(p->maxImageDimension2D,
+                                    floral_profile->max_texture_2d);
+      p->maxImageArrayLayers = MIN2(p->maxImageArrayLayers,
+                                    floral_profile->max_texture_array_layers);
+      p->maxColorAttachments = MIN2(p->maxColorAttachments,
+                                    floral_profile->max_render_targets);
+   } else {
+      strcpy(p->deviceName, pdevice->marketing_name);
+   }
    memcpy(p->pipelineCacheUUID, pdevice->cache_uuid, VK_UUID_SIZE);
 
    memcpy(p->deviceUUID, pdevice->device_uuid, VK_UUID_SIZE);

@@ -41,6 +41,7 @@
 #include "tgsi/tgsi_from_mesa.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
+#include "util/floral_gpu_profile.h"
 
 #include "st_context.h"
 #include "st_debug.h"
@@ -88,12 +89,21 @@ void st_init_limits(struct pipe_screen *screen,
 
    c->MaxTextureSize = screen->get_param(screen, PIPE_CAP_MAX_TEXTURE_2D_SIZE);
    c->MaxTextureSize = MIN2(c->MaxTextureSize, 1 << (MAX_TEXTURE_LEVELS - 1));
+   const struct floral_gpu_profile *floral_profile = floral_gpu_profile_get();
+   if (floral_profile->model != FLORAL_GPU_PROFILE_NONE) {
+      c->MaxTextureSize = MIN2(c->MaxTextureSize,
+                               floral_profile->max_texture_2d);
+   }
    c->MaxTextureMbytes = MAX2(c->MaxTextureMbytes,
                               screen->get_param(screen, PIPE_CAP_MAX_TEXTURE_MB));
 
    c->Max3DTextureLevels
       = _min(screen->get_param(screen, PIPE_CAP_MAX_TEXTURE_3D_LEVELS),
             MAX_TEXTURE_LEVELS);
+   if (floral_profile->model != FLORAL_GPU_PROFILE_NONE) {
+      c->Max3DTextureLevels = MIN2(c->Max3DTextureLevels,
+                                   floral_profile->max_texture_3d_levels);
+   }
    extensions->OES_texture_3D = c->Max3DTextureLevels != 0;
 
    c->MaxCubeTextureLevels
@@ -104,6 +114,10 @@ void st_init_limits(struct pipe_screen *screen,
 
    c->MaxArrayTextureLayers
       = screen->get_param(screen, PIPE_CAP_MAX_TEXTURE_ARRAY_LAYERS);
+   if (floral_profile->model != FLORAL_GPU_PROFILE_NONE) {
+      c->MaxArrayTextureLayers = MIN2(c->MaxArrayTextureLayers,
+                                      floral_profile->max_texture_array_layers);
+   }
 
    /* Define max viewport size and max renderbuffer size in terms of
     * max texture size (note: max tex RECT size = max tex 2D size).
@@ -121,6 +135,10 @@ void st_init_limits(struct pipe_screen *screen,
    c->MaxDrawBuffers = c->MaxColorAttachments =
       _clamp(screen->get_param(screen, PIPE_CAP_MAX_RENDER_TARGETS),
              1, MAX_DRAW_BUFFERS);
+   if (floral_profile->model != FLORAL_GPU_PROFILE_NONE) {
+      c->MaxDrawBuffers = c->MaxColorAttachments =
+         MIN2(c->MaxColorAttachments, floral_profile->max_render_targets);
+   }
 
    c->MaxDualSourceDrawBuffers =
       _clamp(screen->get_param(screen,

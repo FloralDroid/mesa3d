@@ -62,6 +62,8 @@ files_mesa_util = files(
   'format_srgb.h',
   'fossilize_db.c',
   'fossilize_db.h',
+  'floral_gpu_profile.c',
+  'floral_gpu_profile.h',
   'futex.c',
   'futex.h',
   'glheader.h',
@@ -357,6 +359,17 @@ if with_tests
       protocol : 'gtest',
     )
   endif
+
+  test(
+    'floral_gpu_profile',
+    executable(
+      'floral_gpu_profile_test',
+      files('floral_gpu_profile.c', 'tests/floral_gpu_profile_test.c'),
+      include_directories : inc_util,
+    ),
+    suite : ['util'],
+    env : ['FLORAL_GPU_PROFILE=Adreno (TM) 740'],
+  )
 
   files_util_tests = files(
     'tests/bitset_test.cpp',
