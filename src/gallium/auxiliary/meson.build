@@ -519,6 +519,12 @@ u_unfilled_gen_c = custom_target(
 )
 
 libgallium_extra_c_args = []
+libgallium_extra_cpp_args = []
+if with_platform_android and draw_with_llvm
+  # The Android LLVM prebuilts use the NDK libc++ ABI.  Gallivm directly
+  # invokes LLVM C++ APIs, so its containing static library must match it.
+  libgallium_extra_cpp_args += '-D_LIBCPP_ABI_NAMESPACE=__ndk1'
+endif
 libgallium = static_library(
   'gallium',
   [files_libgallium, u_indices_gen_c, u_unfilled_gen_c],
@@ -526,7 +532,7 @@ libgallium = static_library(
     inc_loader, inc_gallium, inc_src, inc_include, include_directories('util')
   ],
   c_args : [c_msvc_compat_args, libgallium_extra_c_args],
-  cpp_args : [cpp_msvc_compat_args],
+  cpp_args : [cpp_msvc_compat_args, libgallium_extra_cpp_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : [
     dep_libdrm, dep_llvm, dep_dl, dep_m, dep_thread, dep_lmsensors, dep_ws2_32,
