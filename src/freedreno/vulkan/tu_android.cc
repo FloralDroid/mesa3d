@@ -94,152 +94,37 @@ tu_hal_close(struct hw_device_t *dev)
    return -1;
 }
 
-/* get dma-buf and modifier from gralloc info */
-static VkResult
-tu_gralloc_info_other(struct tu_device *device,
-                      const VkNativeBufferANDROID *gralloc_info,
-                      int *dma_buf,
-                      uint64_t *modifier)
-
-{
-   const uint32_t *handle_fds = (uint32_t *)gralloc_info->handle->data;
-   const uint32_t *handle_data = &handle_fds[gralloc_info->handle->numFds];
-   bool ubwc = false;
-
-   if (gralloc_info->handle->numFds == 1) {
-      /* gbm_gralloc.  TODO: modifiers support */
-      *dma_buf = handle_fds[0];
-   } else if (gralloc_info->handle->numFds == 2) {
-      /* Qualcomm gralloc, find it at:
-       *
-       * https://android.googlesource.com/platform/hardware/qcom/display/.
-       *
-       * The gralloc_info->handle is a pointer to a struct private_handle_t
-       * from your platform's gralloc.  On msm8996 (a5xx) and newer grallocs
-       * that's libgralloc1/gr_priv_handle.h, while previously it was
-       * libgralloc/gralloc_priv.h.
-       */
-
-      if (gralloc_info->handle->numInts < 2) {
-         return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                          "VkNativeBufferANDROID::handle::numInts is %d, "
-                          "expected at least 2 for qcom gralloc",
-                          gralloc_info->handle->numFds);
-      }
-
-      uint32_t gmsm = ('g' << 24) | ('m' << 16) | ('s' << 8) | 'm';
-      if (handle_data[0] != gmsm) {
-         return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                          "private_handle_t::magic is %x, expected %x",
-                          handle_data[0], gmsm);
-      }
-
-      /* This UBWC flag was introduced in a5xx. */
-      ubwc = handle_data[1] & 0x08000000;
-
-      /* QCOM gralloc has two fds passed in: the actual GPU buffer, and a buffer
-       * of CPU-side metadata.  I haven't found any need for the metadata buffer
-       * yet.  See qdMetaData.h for what's in the metadata fd.
-       */
-      *dma_buf = handle_fds[0];
-   } else {
-      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                       "VkNativeBufferANDROID::handle::numFds is %d, "
-                       "expected 1 (gbm_gralloc) or 2 (qcom gralloc)",
-                       gralloc_info->handle->numFds);
-   }
-
-   *modifier = ubwc ? DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
-   return VK_SUCCESS;
-}
-
-static const char cros_gralloc_module_name[] = "CrOS Gralloc";
-
-#define CROS_GRALLOC_DRM_GET_BUFFER_INFO 4
-#define CROS_GRALLOC_DRM_GET_USAGE 5
-#define CROS_GRALLOC_DRM_GET_USAGE_FRONT_RENDERING_BIT 0x1
-
-struct cros_gralloc0_buffer_info {
-   uint32_t drm_fourcc;
-   int num_fds;
-   int fds[4];
-   uint64_t modifier;
-   int offset[4];
-   int stride[4];
-};
-
-static VkResult
-tu_gralloc_info_cros(struct tu_device *device,
-                     const VkNativeBufferANDROID *gralloc_info,
-                     int *dma_buf,
-                     uint64_t *modifier)
-
-{
-   const gralloc_module_t *gralloc = (const gralloc_module_t *) device->gralloc;
-   struct cros_gralloc0_buffer_info info;
-   int ret;
-
-   ret = gralloc->perform(gralloc, CROS_GRALLOC_DRM_GET_BUFFER_INFO,
-                          gralloc_info->handle, &info);
-   if (ret)
-      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
-
-   *dma_buf = info.fds[0];
-   *modifier = info.modifier;
-
-   return VK_SUCCESS;
-}
-
 VkResult
 tu_gralloc_info(struct tu_device *device,
                 const VkNativeBufferANDROID *gralloc_info,
-                int *dma_buf,
-                uint64_t *modifier)
-
+                struct u_gralloc_buffer_basic_info *info)
 {
-   if (!device->gralloc) {
-      /* get gralloc module for gralloc buffer info query */
-      int ret = hw_get_module(GRALLOC_HARDWARE_MODULE_ID,
-                              (const hw_module_t **)&device->gralloc);
+   struct u_gralloc_buffer_handle handle = {
+      .handle = gralloc_info->handle,
+      .hal_format = gralloc_info->format,
+      .pixel_stride = gralloc_info->stride,
+   };
 
-      if (ret) {
-         /* This is *slightly* awkward, but if we are asked to import
-          * a gralloc handle, and there is no gralloc, it is some sort
-          * of invalid handle.
-          */
-         return vk_startup_errorf(device->instance,
-                                  VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                                  "Could not open gralloc\n");
-      }
+   if (u_gralloc_get_buffer_basic_info(device->gralloc, &handle, info) != 0)
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "Could not query IMapper v4 buffer layout");
 
-      const gralloc_module_t *gralloc = (const gralloc_module_t *) device->gralloc;
+   if (!info->drm_fourcc || info->num_planes <= 0 ||
+       info->num_planes > ARRAY_SIZE(info->fds) ||
+       (info->modifier != DRM_FORMAT_MOD_LINEAR &&
+        info->modifier != DRM_FORMAT_MOD_QCOM_COMPRESSED))
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "Unsupported IMapper v4 buffer format or modifier");
 
-      mesa_logi("opened gralloc module name: %s", gralloc->common.name);
-
-      /* TODO not sure qcom gralloc module name, but we should check
-       * for it here and move the special gmsm handling out of
-       * tu_gralloc_info_other()
-       */
-      if (!strcmp(gralloc->common.name, cros_gralloc_module_name) && gralloc->perform) {
-         device->gralloc_type = TU_GRALLOC_CROS;
-      } else {
-         device->gralloc_type = TU_GRALLOC_OTHER;
-      }
+   for (int i = 0; i < info->num_planes; i++) {
+      if (info->fds[i] < 0 || info->strides[i] <= 0 || info->offsets[i] < 0)
+         return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                          "Invalid IMapper v4 plane layout");
    }
 
-   if (device->gralloc_type == TU_GRALLOC_CROS) {
-      return tu_gralloc_info_cros(device, gralloc_info, dma_buf, modifier);
-   } else {
-      return tu_gralloc_info_other(device, gralloc_info, dma_buf, modifier);
-   }
+   return VK_SUCCESS;
 }
 
-/**
- * Creates the VkImage using the gralloc handle in *gralloc_info.
- *
- * We support two different grallocs here, gbm_gralloc, and the qcom gralloc
- * used on Android phones.
- */
 VkResult
 tu_import_memory_from_gralloc_handle(VkDevice device_h,
                                      int dma_buf,
@@ -274,9 +159,15 @@ tu_import_memory_from_gralloc_handle(VkDevice device_h,
       .allocationSize = image->total_size,
       .memoryTypeIndex = 0,
    };
+   if (import_info.fd < 0) {
+      tu_DestroyImage(device_h, image_h, alloc);
+      return vk_error(tu_device_from_handle(device_h), VK_ERROR_INVALID_EXTERNAL_HANDLE);
+   }
+
    result = tu_AllocateMemory(device_h, &alloc_info, alloc, &memory_h);
 
    if (result != VK_SUCCESS) {
+      close(import_info.fd);
       tu_DestroyImage(device_h, image_h, alloc);
       return result;
    }
@@ -287,7 +178,12 @@ tu_import_memory_from_gralloc_handle(VkDevice device_h,
       .memory = memory_h,
       .memoryOffset = 0,
    };
-   tu_BindImageMemory2(device_h, 1, &bind_info);
+   result = tu_BindImageMemory2(device_h, 1, &bind_info);
+   if (result != VK_SUCCESS) {
+      tu_FreeMemory(device_h, memory_h, alloc);
+      tu_DestroyImage(device_h, image_h, alloc);
+      return result;
+   }
 
    image->owned_memory = memory_h;
 

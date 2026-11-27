@@ -39,18 +39,9 @@ vn_android_gralloc_init()
 {
    assert(!_vn_android_gralloc.gralloc);
 
-   struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+   struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
    if (!gralloc) {
       vn_log(NULL, "u_gralloc failed to create a gralloc module instance");
-      return -1;
-   }
-
-   const int gralloc_type = u_gralloc_get_type(gralloc);
-   if (gralloc_type != U_GRALLOC_TYPE_CROS &&
-       gralloc_type != U_GRALLOC_TYPE_GRALLOC4) {
-      u_gralloc_destroy(&gralloc);
-      vn_log(NULL, "only CrOS and IMapper v4 grallocs are supported for "
-                   "Venus Vulkan HAL");
       return -1;
    }
 
@@ -105,8 +96,7 @@ vn_android_gralloc_get_buffer_properties(
    struct u_gralloc_buffer_basic_info info;
 
    /*
-    * We only support (and care of) CrOS and IMapper v4 gralloc modules
-    * at this point. They don't need the pixel stride and HAL format
+    * IMapper v4 doesn't need the pixel stride and HAL format
     * to be provided externally to them. It allows integrating u_gralloc
     * with minimal modifications at this point.
     */

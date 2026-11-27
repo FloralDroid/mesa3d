@@ -71,7 +71,7 @@ endif
 
 if with_platform_android
   libtu_files += files('tu_android.cc')
-  tu_deps += [dep_android]
+  tu_deps += [dep_android, idep_u_gralloc]
 endif
 
 if with_xlib_lease

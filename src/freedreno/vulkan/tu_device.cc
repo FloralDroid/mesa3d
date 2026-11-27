@@ -25,6 +25,10 @@
 #include "vk_sampler.h"
 #include "vk_util.h"
 
+#ifdef ANDROID
+#include "util/u_gralloc/u_gralloc.h"
+#endif
+
 /* for fd_get_driver/device_uuid() */
 #include "freedreno/common/freedreno_uuid.h"
 #include "freedreno/common/freedreno_stompable_regs.h"
@@ -2487,6 +2491,17 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    tu_breadcrumbs_init(device);
 
+#ifdef ANDROID
+   device->gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
+   if (!device->gralloc) {
+      result = vk_startup_errorf(device->instance,
+                                 VK_ERROR_INITIALIZATION_FAILED,
+                                 "Could not initialize IMapper v4");
+      tu_DestroyDevice(tu_device_to_handle(device), pAllocator);
+      return result;
+   }
+#endif
+
    *pDevice = tu_device_to_handle(device);
    return VK_SUCCESS;
 
@@ -2541,6 +2556,10 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    if (!device)
       return;
+
+#ifdef ANDROID
+   u_gralloc_destroy(&device->gralloc);
+#endif
 
    tu_breadcrumbs_finish(device);
 

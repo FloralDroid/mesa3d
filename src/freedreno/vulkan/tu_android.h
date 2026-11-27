@@ -12,11 +12,14 @@
 
 #include "tu_common.h"
 
+#ifdef ANDROID
+#include "util/u_gralloc/u_gralloc.h"
+#endif
+
 VkResult
 tu_gralloc_info(struct tu_device *device,
                 const VkNativeBufferANDROID *gralloc_info,
-                int *dma_buf,
-                uint64_t *modifier);
+                struct u_gralloc_buffer_basic_info *info);
 
 VkResult
 tu_import_memory_from_gralloc_handle(VkDevice device_h,

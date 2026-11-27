@@ -15,6 +15,8 @@
 #include <gralloctypes/Gralloc4.h>
 #include <system/window.h>
 
+#include <limits.h>
+
 #include "util/log.h"
 #include "u_gralloc_internal.h"
 
@@ -94,7 +96,7 @@ mapper4_get_buffer_basic_info(struct u_gralloc *gralloc,
    if (gr4->mapper == nullptr)
       return -EINVAL;
 
-   if (!hnd->handle)
+   if (!hnd->handle || hnd->handle->numFds <= 0)
       return -EINVAL;
 
    hidl_vec<uint8_t> encoded_format;
@@ -135,11 +137,18 @@ mapper4_get_buffer_basic_info(struct u_gralloc *gralloc,
 
    std::vector<PlaneLayout> &layouts = *layouts_opt;
 
+   if (layouts.empty() || layouts.size() > ARRAY_SIZE(out->fds))
+      return -EINVAL;
+
    out->num_planes = layouts.size();
 
    int fd_index = 0;
 
    for (uint32_t i = 0; i < layouts.size(); i++) {
+      if (layouts[i].strideInBytes <= 0 || layouts[i].strideInBytes > INT_MAX ||
+          layouts[i].offsetInBytes < 0 || layouts[i].offsetInBytes > INT_MAX)
+         return -EINVAL;
+
       out->strides[i] = layouts[i].strideInBytes;
       out->offsets[i] = layouts[i].offsetInBytes;
 

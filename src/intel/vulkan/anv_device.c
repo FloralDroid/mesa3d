@@ -2580,7 +2580,7 @@ void anv_GetPhysicalDeviceProperties2(
          VkPhysicalDevicePresentationPropertiesANDROID *props =
             (VkPhysicalDevicePresentationPropertiesANDROID *)ext;
          uint64_t front_rendering_usage = 0;
-         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
          if (gralloc != NULL) {
             u_gralloc_get_front_rendering_usage(gralloc, &front_rendering_usage);
             u_gralloc_destroy(&gralloc);
@@ -3583,7 +3583,7 @@ VkResult anv_CreateDevice(
    }
 
 #ifdef ANDROID
-   device->u_gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+   device->u_gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
 #endif
 
    device->robust_buffer_access =

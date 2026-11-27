@@ -1434,7 +1434,7 @@ v3dv_GetPhysicalDeviceProperties2(VkPhysicalDevice physicalDevice,
          VkPhysicalDevicePresentationPropertiesANDROID *props =
             (VkPhysicalDevicePresentationPropertiesANDROID *)ext;
          uint64_t front_rendering_usage = 0;
-         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
          if (gralloc != NULL) {
             u_gralloc_get_front_rendering_usage(gralloc, &front_rendering_usage);
             u_gralloc_destroy(&gralloc);
@@ -1742,7 +1742,7 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
    }
 
 #ifdef ANDROID
-   device->gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+   device->gralloc = u_gralloc_create(U_GRALLOC_TYPE_GRALLOC4);
    assert(device->gralloc);
 #endif
 

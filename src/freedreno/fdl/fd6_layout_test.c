@@ -932,5 +932,40 @@ main(int argc, char **argv)
          ret = 1;
    }
 
+   /* minigbm's 720x1280 RGBA UBWC buffer includes 20 KiB of metadata. */
+   struct fdl_layout layout = {
+      .tile_mode = TILE6_3,
+      .ubwc = true,
+   };
+   struct fdl_explicit_layout imported = {
+      .offset = 0,
+      .pitch = 3072,
+   };
+   if (!fdl6_layout(&layout, PIPE_FORMAT_R8G8B8A8_UNORM, 1,
+                    720, 1280, 1, 1, 1, false, &imported) ||
+       layout.size != 3952640 || layout.slices[0].offset != 20480 ||
+       fdl_pitch(&layout, 0) != imported.pitch) {
+      fprintf(stderr, "minigbm RGBA UBWC import layout mismatch\n");
+      ret = 1;
+   }
+
+   memset(&layout, 0, sizeof(layout));
+   imported.offset = 4096;
+   if (!fdl6_layout(&layout, PIPE_FORMAT_R8G8B8A8_UNORM, 1,
+                    720, 1280, 1, 1, 1, false, &imported) ||
+       layout.slices[0].offset != imported.offset ||
+       fdl_pitch(&layout, 0) != imported.pitch) {
+      fprintf(stderr, "linear gralloc import lost explicit offset or pitch\n");
+      ret = 1;
+   }
+
+   imported.pitch++;
+   memset(&layout, 0, sizeof(layout));
+   if (fdl6_layout(&layout, PIPE_FORMAT_R8G8B8A8_UNORM, 1,
+                   720, 1280, 1, 1, 1, false, &imported)) {
+      fprintf(stderr, "unaligned gralloc pitch was accepted\n");
+      ret = 1;
+   }
+
    return ret;
 }

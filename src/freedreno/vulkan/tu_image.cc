@@ -9,6 +9,8 @@
 
 #include "tu_image.h"
 
+#include <utility>
+
 #include "fdl/fd6_format_table.h"
 
 #include "util/u_debug.h"
@@ -729,11 +731,37 @@ tu_CreateImage(VkDevice _device,
 #ifdef ANDROID
    const VkNativeBufferANDROID *gralloc_info =
       vk_find_struct_const(pCreateInfo->pNext, NATIVE_BUFFER_ANDROID);
-   int dma_buf;
+   struct u_gralloc_buffer_basic_info buffer_info = {};
+   VkSubresourceLayout gralloc_layouts[4] = {};
    if (gralloc_info) {
-      VkResult result = tu_gralloc_info(device, gralloc_info, &dma_buf, &modifier);
-      if (result != VK_SUCCESS)
+      VkResult result = tu_gralloc_info(device, gralloc_info, &buffer_info);
+      if (result != VK_SUCCESS) {
+         vk_object_free(&device->vk, alloc, image);
          return result;
+      }
+
+      if (buffer_info.num_planes != tu6_plane_count(pCreateInfo->format)) {
+         vk_object_free(&device->vk, alloc, image);
+         return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                          "IMapper v4 plane count does not match image format");
+      }
+
+      for (int i = 0; i < buffer_info.num_planes; i++) {
+         if (buffer_info.fds[i] != buffer_info.fds[0]) {
+            vk_object_free(&device->vk, alloc, image);
+            return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                             "Disjoint gralloc memory is not supported");
+         }
+
+         gralloc_layouts[i].offset = buffer_info.offsets[i];
+         gralloc_layouts[i].rowPitch = buffer_info.strides[i];
+      }
+
+      if (buffer_info.drm_fourcc == DRM_FORMAT_YVU420)
+         std::swap(gralloc_layouts[1], gralloc_layouts[2]);
+
+      modifier = buffer_info.modifier;
+      plane_layouts = gralloc_layouts;
    }
 #endif
 
@@ -744,13 +772,18 @@ tu_CreateImage(VkDevice _device,
       return result;
    }
 
-   *pImage = tu_image_to_handle(image);
+   VkImage image_handle = tu_image_to_handle(image);
 
 #ifdef ANDROID
-   if (gralloc_info)
-      return tu_import_memory_from_gralloc_handle(_device, dma_buf, alloc,
-                                                  *pImage);
+   if (gralloc_info) {
+      result = tu_import_memory_from_gralloc_handle(_device, buffer_info.fds[0],
+                                                    alloc, image_handle);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 #endif
+
+   *pImage = image_handle;
    return VK_SUCCESS;
 }
 
